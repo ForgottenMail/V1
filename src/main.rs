@@ -1,22 +1,196 @@
-use vexide::*;
-use vexide::peripherals::Peripherals;
-use vexide::competition::Compete;
-use vexide::prelude::CompeteExt;
+use vexide::prelude::*;
+use vexide::smart::motor::BrakeMode;
+use vexide::math::Angle;
 
-struct MyRobot {}
-impl Compete for MyRobot {
-    async fn disabled(&mut self) {
-        println!("Robot is disabled.");
+/// 6-motor drivetrain robot with split arcade controls.
+struct Robot {
+    controller: Controller,
+    left_motors: [Motor; 3],
+    right_motors: [Motor; 3],
+    cascade_motors: [Motor; 2],
+    chainbar_motors: [Motor; 2],
+    claw: AdiDigitalOut,
+}
+
+pub struct PID {
+    target: f64,
+    kp: f64,
+    ki: f64,
+    kd: f64,
+
+    integral: f64,
+    previous_error: f64,
+}
+
+impl PID {
+    pub fn new(kp: f64, ki: f64, kd: f64) ->  Self {
+        Self {
+            target: 0.0,
+            kp,
+            ki,
+            kd,
+            integral: 0.0,
+            previous_error: 0.0,
+        }
     }
-    async fn autonomous(&mut self) {
-        println!("Running in autonomous mode!");
-    }
-    async fn driver(&mut self) {
-        println!("Running in driver mode!");
+
+    pub fn update(self: &mut Self, current: f64, target: f64) -> f64 {
+        let error = target - current;
+
+        let derivate = (error - self.previous_error) / 25.0;
+        self.integral += error * 25.0;
+        let p = self.kp * error;
+        let i = self.ki * self.integral;
+        let d = self.kd * derivate;
+
+        self.previous_error = error;
+
+        let out: f64 = p + i + d;
+        out
+
     }
 }
+
+
+
+impl Compete for Robot {
+    async fn driver(&mut self) {
+
+        let mut cascade_pid = PID::new(9.0, 0.0, 0.0);
+
+        for motor in self.left_motors.iter_mut(){
+            _ = motor.brake(BrakeMode::Hold).ok();
+        }
+        for motor in self.right_motors.iter_mut(){
+            _ = motor.brake(BrakeMode::Hold).ok();
+        }
+        for motor in self.cascade_motors.iter_mut(){
+            _ = motor.brake(BrakeMode::Hold).ok();
+        }
+        for motor in self.chainbar_motors.iter_mut(){
+            _ = motor.brake(BrakeMode::Hold).ok();
+        }
+
+        let mut cascade_target_amount: f64 = 0.0;
+
+        let cascade_loop_increment: f64 = 0.5;
+
+        let winch_radius: f64 = 0.125;
+
+        let mut out: f64;
+
+        let mut cascade_rotation: f64 = 0.0;
+        
+        let mut cascade_pos: f64 = 0.0;
+
+        loop {
+            let controller_state = self.controller.state().unwrap_or_default();
+
+
+            // - Right stick's vertical motion dictates the robot's forward voltage.
+            // - Left stick's sideways motion dictates the robot's turning voltage.
+            let forward = controller_state.left_stick.y();
+            let turn = controller_state.right_stick.x();
+
+            if let Ok(angle) = self.cascade_motors[0].position() {
+                cascade_rotation = angle.as_radians();
+            }
+            if let Ok(angle) = self.cascade_motors[1].position() {
+                cascade_rotation += angle.as_radians();
+            } 
+
+            cascade_rotation = cascade_rotation / 2.0;
+                
+            cascade_pos = cascade_rotation * winch_radius;
+
+            // Move left motors.
+            if controller_state.button_l1.is_pressed() {
+                for motor in self.chainbar_motors.iter_mut() {
+                    _ = motor.set_velocity(200).unwrap();
+                }
+            }
+            else if controller_state.button_l2.is_pressed() {
+                for motor in self.chainbar_motors.iter_mut() {
+                    _ = motor.set_velocity(-200).unwrap();
+                }
+            }
+            else {
+                for motor in self.chainbar_motors.iter_mut() {
+                    _ = motor.set_velocity(0).unwrap();
+                }
+
+            }
+            if controller_state.button_r1.is_pressed() {
+                cascade_target_amount += cascade_loop_increment;
+                let out = cascade_pid.update(cascade_pos, cascade_target_amount);
+                println!("Target Cascade: {cascade_target_amount}, Cascade Pos: {cascade_target_amount}");
+                for motor in self.cascade_motors.iter_mut() {
+                    _ = motor.set_velocity(out as i32).unwrap();
+                }
+            }
+            else if controller_state.button_r2.is_pressed() {
+                cascade_target_amount -= cascade_loop_increment;
+                let out = cascade_pid.update(cascade_pos, cascade_target_amount);
+                println!("Target Cascade: {cascade_target_amount}, Cascade Pos: {cascade_target_amount}");
+                for motor in self.cascade_motors.iter_mut() {
+                    _ = motor.set_velocity(out as i32).unwrap();
+                }
+            }
+            else {
+                let out = cascade_pid.update(cascade_pos, cascade_target_amount);
+                for motor in self.cascade_motors.iter_mut() {
+                    _ = motor.set_velocity(out as i32).unwrap();
+                }
+            }
+
+            for motor in self.left_motors.iter_mut() {
+                _ = motor.set_voltage((forward + turn) * Motor::V5_MAX_VOLTAGE);
+            }
+
+            // Move right motors.
+            for motor in self.right_motors.iter_mut() {
+                _ = motor.set_voltage((forward - turn) * Motor::V5_MAX_VOLTAGE);
+            }
+
+            if controller_state.button_a.is_now_pressed() {
+                _ = self.claw.toggle();
+            }
+
+            sleep(Controller::UPDATE_INTERVAL).await;
+
+            
+        }
+    }
+}
+
 #[vexide::main]
-async fn main(_peripherals: Peripherals) {
-    let my_robot = MyRobot {};
-    my_robot.compete().await;
+async fn main(peripherals: Peripherals) {
+
+    let expander = AdiExpander::new(peripherals.port_4);
+
+    Robot {
+        controller: peripherals.primary_controller,
+        left_motors: [
+            Motor::new(peripherals.port_1, Gearset::Blue, Direction::Reverse),
+            Motor::new(peripherals.port_2, Gearset::Blue, Direction::Reverse),
+            Motor::new(peripherals.port_20, Gearset::Blue, Direction::Reverse),
+        ],
+        right_motors: [
+            Motor::new(peripherals.port_5, Gearset::Blue, Direction::Forward),
+            Motor::new(peripherals.port_12, Gearset::Blue, Direction::Forward),
+            Motor::new(peripherals.port_10, Gearset::Blue, Direction::Forward),
+        ],
+        cascade_motors: [
+            Motor::new(peripherals.port_19, Gearset::Blue, Direction::Forward),
+            Motor::new(peripherals.port_9, Gearset::Blue, Direction::Reverse),
+        ],
+        chainbar_motors: [
+            Motor::new_exp(peripherals.port_17, Direction::Forward),
+            Motor::new_exp(peripherals.port_8, Direction::Reverse),
+        ],
+
+        claw: AdiDigitalOut::new(expander.adi_a),
+    }
+    .compete()
+    .await;
 }
