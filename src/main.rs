@@ -53,10 +53,19 @@ impl PID {
 
 
 
+
 impl Compete for Robot {
     async fn driver(&mut self) {
 
-        let mut cascade_pid = PID::new(9.0, 0.0, 0.0);
+        let mut cascade_pid = PID {
+            target: 0.0,
+            kp: 20.0,
+            ki: 0.04,
+            kd: 9.0,
+
+            integral: 0.0,
+            previous_error: 0.0,
+        };
 
         for motor in self.left_motors.iter_mut(){
             _ = motor.brake(BrakeMode::Hold).ok();
@@ -73,7 +82,7 @@ impl Compete for Robot {
 
         let mut cascade_target_amount: f64 = 0.0;
 
-        let cascade_loop_increment: f64 = 0.5;
+        let cascade_loop_increment: f64 = 0.175;
 
         let winch_radius: f64 = 0.125;
 
@@ -83,14 +92,18 @@ impl Compete for Robot {
         
         let mut cascade_pos: f64 = 0.0;
 
+        println!("Testing if it changes at all");
+
         loop {
+            println!("cascade_target_amount: {cascade_target_amount} cascade pos: {cascade_pos}");
+
             let controller_state = self.controller.state().unwrap_or_default();
 
 
             // - Right stick's vertical motion dictates the robot's forward voltage.
             // - Left stick's sideways motion dictates the robot's turning voltage.
-            let forward = controller_state.left_stick.y();
-            let turn = controller_state.right_stick.x();
+            let left_forward = controller_state.left_stick.y();
+            let right_forward = controller_state.right_stick.y();
 
             if let Ok(angle) = self.cascade_motors[0].position() {
                 cascade_rotation = angle.as_radians();
@@ -123,33 +136,31 @@ impl Compete for Robot {
             if controller_state.button_r1.is_pressed() {
                 cascade_target_amount += cascade_loop_increment;
                 let out = cascade_pid.update(cascade_pos, cascade_target_amount);
-                println!("Target Cascade: {cascade_target_amount}, Cascade Pos: {cascade_target_amount}");
                 for motor in self.cascade_motors.iter_mut() {
-                    _ = motor.set_velocity(out as i32).unwrap();
+                    _ = motor.set_voltage((out as i32).into()).unwrap();
                 }
             }
             else if controller_state.button_r2.is_pressed() {
                 cascade_target_amount -= cascade_loop_increment;
                 let out = cascade_pid.update(cascade_pos, cascade_target_amount);
-                println!("Target Cascade: {cascade_target_amount}, Cascade Pos: {cascade_target_amount}");
                 for motor in self.cascade_motors.iter_mut() {
-                    _ = motor.set_velocity(out as i32).unwrap();
+                    _ = motor.set_voltage((out as i32).into()).unwrap();
                 }
             }
             else {
                 let out = cascade_pid.update(cascade_pos, cascade_target_amount);
                 for motor in self.cascade_motors.iter_mut() {
-                    _ = motor.set_velocity(out as i32).unwrap();
+                    _ = motor.set_voltage((out as i32).into()).unwrap();
                 }
             }
 
             for motor in self.left_motors.iter_mut() {
-                _ = motor.set_voltage((forward + turn) * Motor::V5_MAX_VOLTAGE);
+                _ = motor.set_voltage((left_forward) * Motor::V5_MAX_VOLTAGE);
             }
 
             // Move right motors.
             for motor in self.right_motors.iter_mut() {
-                _ = motor.set_voltage((forward - turn) * Motor::V5_MAX_VOLTAGE);
+                _ = motor.set_voltage((right_forward) * Motor::V5_MAX_VOLTAGE);
             }
 
             if controller_state.button_a.is_now_pressed() {
