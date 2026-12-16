@@ -11,6 +11,7 @@ use embedded_graphics::{
     text::Text,
     image::Image,
     primitives::Rectangle,
+    pixelcolor::RgbColor,
 };
 
 /// 6-motor drivetrain robot with split arcade controls.
@@ -69,17 +70,20 @@ impl PID {
 
 impl Compete for Robot {
     async fn driver(&mut self) {
-        let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Meme.tga")).unwrap();
+        println!("NEW IMAGE DRAWN!!!!");
+        let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
 
-        let image = Image::new(&tga, Point::zero());
+
+        let image = Image::new(&tga, Point {x:120, y: 0});
         let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
+        self.display.clear(Rgb888::BLACK).unwrap();
         image.draw(&mut self.display.clipped(&screen_area)).unwrap();
 
         let mut cascade_pid = PID {
             target: 0.0,
-            kp: 15.0,
+            kp: 8.0,
             ki: 0.04,
-            kd: 6.0,
+            kd: 9.0,
 
             integral: 0.0,
             previous_error: 0.0,
@@ -100,7 +104,7 @@ impl Compete for Robot {
 
         let mut cascade_target_amount: f64 = 0.0;
 
-        let cascade_loop_increment: f64 = 0.125;
+        let cascade_loop_increment: f64 = 0.775;
 
         let winch_radius: f64 = 0.125;
 
@@ -110,7 +114,7 @@ impl Compete for Robot {
 
         let mut cascade_pos_motor: f64 = 0.0;
         
-        let max_height = 10.0;
+        let max_height = 12.0;
 
 
         loop {
@@ -153,22 +157,24 @@ impl Compete for Robot {
             // Move left motors.
             if controller_state.button_l1.is_pressed() {
                 for motor in self.chainbar_motors.iter_mut() {
-                    _ = motor.set_velocity(200).unwrap();
+                    _ = motor.set_voltage(12.0).unwrap();
                 }
             }
             else if controller_state.button_l2.is_pressed() {
                 for motor in self.chainbar_motors.iter_mut() {
-                    _ = motor.set_velocity(-200).unwrap();
+                    _ = motor.set_voltage(-12.0).unwrap();
                 }
             }
             else {
                 for motor in self.chainbar_motors.iter_mut() {
-                    _ = motor.set_velocity(0).unwrap();
+                    _ = motor.set_voltage(0.).unwrap();
                 }
 
             }
             if controller_state.button_r1.is_pressed() {
-                cascade_target_amount += cascade_loop_increment;
+                if cascade_target_amount <= max_height {
+                    cascade_target_amount += cascade_loop_increment;
+                }
                 let mut out = cascade_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
                 println!("going up: cascade_pos: {cascade_pos}, cascade target: {cascade_target_amount} out: {out}");
                 for motor in self.cascade_motors.iter_mut() {
@@ -176,7 +182,9 @@ impl Compete for Robot {
                 }
             }
             else if controller_state.button_r2.is_pressed() {
-                cascade_target_amount -= cascade_loop_increment;
+                if cascade_target_amount >= 0.0 {
+                    cascade_target_amount -= cascade_loop_increment;
+                }
                 let mut out = cascade_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
                 println!("maintaing hieght: cascade_pos: {cascade_pos}, cascade target: {cascade_target_amount} out: {out}");
                 for motor in self.cascade_motors.iter_mut() {
@@ -201,13 +209,10 @@ impl Compete for Robot {
                 _ = motor.set_voltage((right_forward) * Motor::V5_MAX_VOLTAGE);
             }
 
-            if controller_state.button_a.is_now_pressed() {
+            if controller_state.button_b.is_now_pressed() {
                 _ = self.claw.toggle();
             }
 
-            if controller_state.button_b.is_now_pressed() {
-                cascade_pos = 10.0;
-            }
 
             sleep(Controller::UPDATE_INTERVAL).await;
 
