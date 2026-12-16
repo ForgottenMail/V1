@@ -140,15 +140,15 @@ impl Compete for Robot {
 
             let cascade_pos_motor = cascade_rotation * winch_radius * 3.0;
 
-            if let Ok(Some(object)) = self.cascade_sensor.object() {
-                if cascade_pos_motor < 1.5 {
-                    cascade_pos = object.distance.into();
-                    println!("object distance: {}", object.distance);
-                }
-                else {
-                    cascade_pos = cascade_pos_motor;
-                }
-            } 
+            // if let Ok(Some(object)) = self.cascade_sensor.object() {
+            //     if cascade_pos_motor < 1.5 {
+            //         cascade_pos = object.distance.into();
+            //         println!("object distance: {}", object.distance);
+            //     }
+                // else {
+            cascade_pos = cascade_pos_motor;
+            //     }
+            // } 
 
             // Move left motors.
             if controller_state.button_l1.is_pressed() {
