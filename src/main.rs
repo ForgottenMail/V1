@@ -1,6 +1,17 @@
+use vexide_embedded_graphics::DisplayDriver;
 use vexide::prelude::*;
 use vexide::smart::motor::BrakeMode;
 use vexide::math::Angle;
+use tinytga::Tga;
+
+use embedded_graphics::{
+    mono_font::{ascii::FONT_6X10, MonoTextStyle},
+    pixelcolor::Rgb888,
+    prelude::*,
+    text::Text,
+    image::Image,
+    primitives::Rectangle,
+};
 
 /// 6-motor drivetrain robot with split arcade controls.
 struct Robot {
@@ -11,6 +22,7 @@ struct Robot {
     chainbar_motors: [Motor; 2],
     claw: AdiDigitalOut,
     cascade_sensor: DistanceSensor,
+    display: DisplayDriver,
 }
 
 pub struct PID {
@@ -57,6 +69,11 @@ impl PID {
 
 impl Compete for Robot {
     async fn driver(&mut self) {
+        let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Meme.tga")).unwrap();
+
+        let image = Image::new(&tga, Point::zero());
+        let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
+        image.draw(&mut self.display.clipped(&screen_area)).unwrap();
 
         let mut cascade_pid = PID {
             target: 0.0,
@@ -83,21 +100,27 @@ impl Compete for Robot {
 
         let mut cascade_target_amount: f64 = 0.0;
 
-        let cascade_loop_increment: f64 = 0.5;
+        let cascade_loop_increment: f64 = 0.125;
 
         let winch_radius: f64 = 0.125;
-
-        let mut out: f64;
 
         let mut cascade_rotation: f64 = 0.0;
         
         let mut cascade_pos: f64 = 0.0;
+
+        let mut cascade_pos_motor: f64 = 0.0;
         
         let max_height = 10.0;
 
 
         loop {
 
+            // let style = MonoTextStyle::new(&FONT_6X10, Rgb888::GREEN);
+            //
+            // Text::new("Hello,\nRust!", Point::new(2, 28), style)
+            //     .draw(&mut self.display)
+            //     .unwrap();
+            //
             let controller_state = self.controller.state().unwrap_or_default();
 
 
@@ -119,10 +142,11 @@ impl Compete for Robot {
 
             if let Ok(Some(object)) = self.cascade_sensor.object() {
                 if cascade_pos_motor < 1.5 {
-                    let cascade_pos = object.distance;
+                    cascade_pos = object.distance.into();
+                    println!("object distance: {}", object.distance);
                 }
                 else {
-                    let cascade_pos = cascade_pos_motor;
+                    cascade_pos = cascade_pos_motor;
                 }
             } 
 
@@ -144,44 +168,29 @@ impl Compete for Robot {
 
             }
             if controller_state.button_r1.is_pressed() {
-                if cascade_target_amount < max_height {
-                    let out = cascade_pid.update(cascade_pos, cascade_target_amount);
-                    cascade_target_amount += cascade_loop_increment;
-                    println!("no up: cascade pos: {cascade_pos}, cascade target {cascade_target_amount}" );
-
-                } else {
-                    println!("cascade_pos: {cascade_pos}, cascade target: {cascade_target_amount}");
-                }
+                cascade_target_amount += cascade_loop_increment;
                 let mut out = cascade_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
-                println!("out: {out}");
+                println!("going up: cascade_pos: {cascade_pos}, cascade target: {cascade_target_amount} out: {out}");
                 for motor in self.cascade_motors.iter_mut() {
-                    _ = motor.set_voltage((out as i32).into()).unwrap();
+                    _ = motor.set_voltage(out);
                 }
             }
             else if controller_state.button_r2.is_pressed() {
-                if cascade_target_amount > 0.1 {
-                    cascade_target_amount -= cascade_loop_increment;
-                    println!("no down: cascade pos: {cascade_pos}, cascade target {cascade_target_amount}" );
-                
-                 } else {
-                    println!("cascade_pos: {cascade_pos}, cascade target: {cascade_target_amount}");
-                }
-
+                cascade_target_amount -= cascade_loop_increment;
                 let mut out = cascade_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
-                println!("out: {out}");
+                println!("maintaing hieght: cascade_pos: {cascade_pos}, cascade target: {cascade_target_amount} out: {out}");
                 for motor in self.cascade_motors.iter_mut() {
-                    _ = motor.set_voltage((out as i32).into()).unwrap();
+                    _ = motor.set_voltage(out);
                 }
             }
             else {
                 let mut out = cascade_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
-                println!("cascade_pos: {cascade_pos}, cascade target: {cascade_target_amount} out: {out}");
-                println!("out: {out}");
-
+                println!("maintaing hieght: cascade_pos: {cascade_pos}, cascade target: {cascade_target_amount} out: {out}");
                 for motor in self.cascade_motors.iter_mut() {
-                    _ = motor.set_voltage((out as i32).into()).unwrap();
+                    _ = motor.set_voltage(out);
                 }
             }
+
 
             for motor in self.left_motors.iter_mut() {
                 _ = motor.set_voltage((left_forward) * Motor::V5_MAX_VOLTAGE);
@@ -194,6 +203,10 @@ impl Compete for Robot {
 
             if controller_state.button_a.is_now_pressed() {
                 _ = self.claw.toggle();
+            }
+
+            if controller_state.button_b.is_now_pressed() {
+                cascade_pos = 10.0;
             }
 
             sleep(Controller::UPDATE_INTERVAL).await;
@@ -233,6 +246,7 @@ async fn main(peripherals: Peripherals) {
         claw: AdiDigitalOut::new(expander.adi_a),
 
         cascade_sensor: DistanceSensor::new(peripherals.port_3),
+        display: DisplayDriver::new(peripherals.display),
     }
     .compete()
     .await;
