@@ -1,3 +1,5 @@
+use rand::{Rng, SeedableRng, rngs::SmallRng};
+use std::time::{UNIX_EPOCH, SystemTime};
 use vexide_embedded_graphics::DisplayDriver;
 use vexide::prelude::*;
 use vexide::smart::motor::BrakeMode;
@@ -71,13 +73,80 @@ impl PID {
 
 impl Compete for Robot {
     async fn driver(&mut self) {
-        // let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
 
 
-        // let image = Image::new(&tga, Point {x:120, y: 0});
-        // let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
-        // self.display.clear(Rgb888::BLACK).unwrap();
-        // image.draw(&mut self.display.clipped(&screen_area)).unwrap();
+        let seed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
+
+        let mut rng = SmallRng::seed_from_u64(seed);
+
+        let roll = rng.random_range(1..=6);
+
+        match roll {
+            1 => {
+                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
+
+                let image = Image::new(&tga, Point {x:120, y: 0});
+                let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
+                self.display.clear(Rgb888::BLACK).unwrap();
+
+                image.draw(&mut self.display.clipped(&screen_area)).unwrap();
+            }
+            2 => {
+                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
+
+                let image = Image::new(&tga, Point {x:120, y: 0});
+                let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
+                self.display.clear(Rgb888::BLACK).unwrap();
+
+                image.draw(&mut self.display.clipped(&screen_area)).unwrap();
+
+            }
+
+            3 => {
+                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
+
+                let image = Image::new(&tga, Point {x:120, y: 0});
+                let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
+                self.display.clear(Rgb888::BLACK).unwrap();
+
+                image.draw(&mut self.display.clipped(&screen_area)).unwrap();
+
+            }
+
+            4 => {
+                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
+
+                let image = Image::new(&tga, Point {x:120, y: 0});
+                let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
+                self.display.clear(Rgb888::BLACK).unwrap();
+
+                image.draw(&mut self.display.clipped(&screen_area)).unwrap();
+
+            }
+
+            5 => {
+                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
+
+                let image = Image::new(&tga, Point {x:120, y: 0});
+                let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
+                self.display.clear(Rgb888::BLACK).unwrap();
+
+                image.draw(&mut self.display.clipped(&screen_area)).unwrap();
+
+            }
+
+            6 => {
+                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
+
+                let image = Image::new(&tga, Point {x:120, y: 0});
+                let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
+                self.display.clear(Rgb888::BLACK).unwrap();
+
+                image.draw(&mut self.display.clipped(&screen_area)).unwrap();
+
+            }
+        }
+
 
         let mut cascade_pid = PID {
             target: 0.0,
