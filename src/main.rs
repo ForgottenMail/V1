@@ -23,6 +23,7 @@ struct Robot {
     chainbar_motors: [Motor; 2],
     claw: AdiDigitalOut,
     cascade_sensor: DistanceSensor,
+    claw_sensor: DistanceSensor,
     display: DisplayDriver,
 }
 
@@ -70,7 +71,6 @@ impl PID {
 
 impl Compete for Robot {
     async fn driver(&mut self) {
-        println!("NEW IMAGE DRAWN!!!!");
         let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
 
 
@@ -81,9 +81,9 @@ impl Compete for Robot {
 
         let mut cascade_pid = PID {
             target: 0.0,
-            kp: 8.0,
-            ki: 0.04,
-            kd: 9.0,
+            kp: 0.3,
+            ki: 0.0,
+            kd: 0.0,
 
             integral: 0.0,
             previous_error: 0.0,
@@ -176,7 +176,6 @@ impl Compete for Robot {
                     cascade_target_amount += cascade_loop_increment;
                 }
                 let mut out = cascade_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
-                println!("going up: cascade_pos: {cascade_pos}, cascade target: {cascade_target_amount} out: {out}");
                 for motor in self.cascade_motors.iter_mut() {
                     _ = motor.set_voltage(out);
                 }
@@ -186,14 +185,12 @@ impl Compete for Robot {
                     cascade_target_amount -= cascade_loop_increment;
                 }
                 let mut out = cascade_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
-                println!("maintaing hieght: cascade_pos: {cascade_pos}, cascade target: {cascade_target_amount} out: {out}");
                 for motor in self.cascade_motors.iter_mut() {
                     _ = motor.set_voltage(out);
                 }
             }
             else {
                 let mut out = cascade_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
-                println!("maintaing hieght: cascade_pos: {cascade_pos}, cascade target: {cascade_target_amount} out: {out}");
                 for motor in self.cascade_motors.iter_mut() {
                     _ = motor.set_voltage(out);
                 }
@@ -212,6 +209,11 @@ impl Compete for Robot {
             if controller_state.button_b.is_now_pressed() {
                 _ = self.claw.toggle();
             }
+            if let Ok(Some(object)) = self.claw_sensor.object() {
+                if object.distance < 30 && cascade_pos < 0.5 && self.claw.is_high().unwrap_or(true) {
+                    _ = self.claw.toggle();
+                }
+            } 
 
 
             sleep(Controller::UPDATE_INTERVAL).await;
@@ -251,6 +253,7 @@ async fn main(peripherals: Peripherals) {
         claw: AdiDigitalOut::new(expander.adi_a),
 
         cascade_sensor: DistanceSensor::new(peripherals.port_3),
+        claw_sensor: DistanceSensor::new(peripherals.port_15),
         display: DisplayDriver::new(peripherals.display),
     }
     .compete()
