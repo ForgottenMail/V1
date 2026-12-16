@@ -71,17 +71,17 @@ impl PID {
 
 impl Compete for Robot {
     async fn driver(&mut self) {
-        let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
+        // let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
 
 
-        let image = Image::new(&tga, Point {x:120, y: 0});
-        let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
-        self.display.clear(Rgb888::BLACK).unwrap();
-        image.draw(&mut self.display.clipped(&screen_area)).unwrap();
+        // let image = Image::new(&tga, Point {x:120, y: 0});
+        // let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
+        // self.display.clear(Rgb888::BLACK).unwrap();
+        // image.draw(&mut self.display.clipped(&screen_area)).unwrap();
 
         let mut cascade_pid = PID {
             target: 0.0,
-            kp: 0.3,
+            kp: 3.0,
             ki: 0.0,
             kd: 0.0,
 
@@ -114,7 +114,7 @@ impl Compete for Robot {
 
         let mut cascade_pos_motor: f64 = 0.0;
         
-        let max_height = 12.0;
+        let max_height = 17.0;
 
 
         loop {
