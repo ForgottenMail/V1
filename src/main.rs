@@ -1,8 +1,8 @@
 use rand::{Rng, SeedableRng, rngs::SmallRng};
-use std::time::{UNIX_EPOCH, SystemTime};
 use vexide_embedded_graphics::DisplayDriver;
 use vexide::prelude::*;
 use vexide::smart::motor::BrakeMode;
+use vexide::time::system_uptime;
 use vexide::math::Angle;
 use tinytga::Tga;
 
@@ -71,13 +71,11 @@ impl PID {
 
 
 
-impl Compete for Robot {
-    async fn driver(&mut self) {
+impl Robot {
+    async fn random_image(&mut self) {
+        let seed = system_uptime().as_nanos();
 
-
-        let seed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_nanos() as u64;
-
-        let mut rng = SmallRng::seed_from_u64(seed);
+        let mut rng = SmallRng::seed_from_u64(seed.try_into().unwrap());
 
         let roll = rng.random_range(1..=6);
 
@@ -92,7 +90,7 @@ impl Compete for Robot {
                 image.draw(&mut self.display.clipped(&screen_area)).unwrap();
             }
             2 => {
-                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
+                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/BeAFemboy.tga")).unwrap();
 
                 let image = Image::new(&tga, Point {x:120, y: 0});
                 let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
@@ -103,7 +101,7 @@ impl Compete for Robot {
             }
 
             3 => {
-                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
+                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/yes.tga")).unwrap();
 
                 let image = Image::new(&tga, Point {x:120, y: 0});
                 let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
@@ -114,7 +112,7 @@ impl Compete for Robot {
             }
 
             4 => {
-                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
+                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/TomboyMilk.tga")).unwrap();
 
                 let image = Image::new(&tga, Point {x:120, y: 0});
                 let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
@@ -125,7 +123,7 @@ impl Compete for Robot {
             }
 
             5 => {
-                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
+                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/5GTowers.tga")).unwrap();
 
                 let image = Image::new(&tga, Point {x:120, y: 0});
                 let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
@@ -136,19 +134,39 @@ impl Compete for Robot {
             }
 
             6 => {
-                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Nameless.tga")).unwrap();
+                let tga: Tga<Rgb888> = Tga::from_slice(include_bytes!("../assets/Wowee.tga")).unwrap();
 
                 let image = Image::new(&tga, Point {x:120, y: 0});
                 let screen_area = Rectangle::new(Point::zero(), Size::new(479, 239));
                 self.display.clear(Rgb888::BLACK).unwrap();
 
                 image.draw(&mut self.display.clipped(&screen_area)).unwrap();
-
             }
+
+            _ => println!("Fallback"),
+
+            
         }
+
+    }
+}
+
+impl Compete for Robot {
+    async fn driver(&mut self) {
+
 
 
         let mut cascade_pid = PID {
+            target: 0.0,
+            kp: 3.0,
+            ki: 0.03,
+            kd: 5.0,
+
+            integral: 0.0,
+            previous_error: 0.0,
+        };
+
+        let mut chainbar_pid = PID {
             target: 0.0,
             kp: 3.0,
             ki: 0.0,
@@ -156,6 +174,7 @@ impl Compete for Robot {
 
             integral: 0.0,
             previous_error: 0.0,
+
         };
 
         for motor in self.left_motors.iter_mut(){
@@ -185,6 +204,14 @@ impl Compete for Robot {
         
         let max_height = 17.0;
 
+        let mut chainbar_rotation: f64 = 0.0;
+        
+        let mut chainbar_target_rotation: f64 = 0.0;
+
+        let chainbar_increment: f64 = 3.0;
+        
+        let max_chainbar_rotation: f64 = 960;
+
 
         loop {
 
@@ -209,6 +236,16 @@ impl Compete for Robot {
                 cascade_rotation += angle.as_radians();
             } 
 
+            if let Ok(angle) = self.chainbar_motors[0].position() {
+                chainbar_rotation = angle.as_radians();
+            }
+            if let Ok(angle) = self.chainbar_motors[1].position() {
+                chainbar_rotation += angle.as_radians();
+            } 
+
+            chainbar_rotation = chainbar_rotation / 2.0;
+
+
             cascade_rotation = cascade_rotation / 2.0;
 
             let cascade_pos_motor = cascade_rotation * winch_radius * 3.0;
@@ -225,21 +262,30 @@ impl Compete for Robot {
 
             // Move left motors.
             if controller_state.button_l1.is_pressed() {
+                if chainbar_target_rotation <= max_chainbar_rotation {
+                    chainbar_target_rotation += chainbar_increment;
+                }
+                let out = chainbar_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
                 for motor in self.chainbar_motors.iter_mut() {
-                    _ = motor.set_voltage(12.0).unwrap();
+                    _ = motor.set_voltage(out);
                 }
             }
-            else if controller_state.button_l2.is_pressed() {
-                for motor in self.chainbar_motors.iter_mut() {
-                    _ = motor.set_voltage(-12.0).unwrap();
+             } else if controller_state.button_l2.is_pressed() {
+                if chainbar_target_rotation >= 0.0 {
+                    chainbar_target_rotation -= chainbar_increment;
                 }
+                let out = chainbar_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
+                for motor in self.chainbar_motors.iter_mut() {
+                    _ = motor.set_voltage(out);
+                }
+            
+             } else {
+                let out = chainbar_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
+                for motor in self.chainbar_motors.iter_mut() {
+                    _ = motor.set_voltage(out);
+                    }
             }
-            else {
-                for motor in self.chainbar_motors.iter_mut() {
-                    _ = motor.set_voltage(0.).unwrap();
-                }
 
-            }
             if controller_state.button_r1.is_pressed() {
                 if cascade_target_amount <= max_height {
                     cascade_target_amount += cascade_loop_increment;
@@ -248,8 +294,8 @@ impl Compete for Robot {
                 for motor in self.cascade_motors.iter_mut() {
                     _ = motor.set_voltage(out);
                 }
-            }
-            else if controller_state.button_r2.is_pressed() {
+            
+            } else if controller_state.button_r2.is_pressed() {
                 if cascade_target_amount >= 0.0 {
                     cascade_target_amount -= cascade_loop_increment;
                 }
@@ -257,8 +303,7 @@ impl Compete for Robot {
                 for motor in self.cascade_motors.iter_mut() {
                     _ = motor.set_voltage(out);
                 }
-            }
-            else {
+            } else {
                 let mut out = cascade_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
                 for motor in self.cascade_motors.iter_mut() {
                     _ = motor.set_voltage(out);
@@ -279,7 +324,7 @@ impl Compete for Robot {
                 _ = self.claw.toggle();
             }
             if let Ok(Some(object)) = self.claw_sensor.object() {
-                if object.distance < 30 && cascade_pos < 0.5 && self.claw.is_high().unwrap_or(true) {
+                if object.distance < 37 && cascade_pos < 0.5 && self.claw.is_high().unwrap_or(true) {
                     _ = self.claw.toggle();
                 }
             } 
@@ -295,36 +340,39 @@ impl Compete for Robot {
 
 #[vexide::main]
 async fn main(peripherals: Peripherals) {
-
+    
     let expander = AdiExpander::new(peripherals.port_4);
+    let mut self_robot = Robot {
+            controller: peripherals.primary_controller,
+            left_motors: [
+                Motor::new(peripherals.port_1, Gearset::Blue, Direction::Reverse),
+                Motor::new(peripherals.port_2, Gearset::Blue, Direction::Reverse),
+                Motor::new(peripherals.port_20, Gearset::Blue, Direction::Reverse),
+            ],
+            right_motors: [
+                Motor::new(peripherals.port_5, Gearset::Blue, Direction::Forward),
+                Motor::new(peripherals.port_12, Gearset::Blue, Direction::Forward),
+                Motor::new(peripherals.port_10, Gearset::Blue, Direction::Forward),
+            ],
+            cascade_motors: [
+                Motor::new(peripherals.port_19, Gearset::Blue, Direction::Forward),
+                Motor::new(peripherals.port_9, Gearset::Blue, Direction::Reverse),
+            ],
+            chainbar_motors: [
+                Motor::new_exp(peripherals.port_17, Direction::Forward),
+                Motor::new_exp(peripherals.port_8, Direction::Reverse),
+            ],
 
-    Robot {
-        controller: peripherals.primary_controller,
-        left_motors: [
-            Motor::new(peripherals.port_1, Gearset::Blue, Direction::Reverse),
-            Motor::new(peripherals.port_2, Gearset::Blue, Direction::Reverse),
-            Motor::new(peripherals.port_20, Gearset::Blue, Direction::Reverse),
-        ],
-        right_motors: [
-            Motor::new(peripherals.port_5, Gearset::Blue, Direction::Forward),
-            Motor::new(peripherals.port_12, Gearset::Blue, Direction::Forward),
-            Motor::new(peripherals.port_10, Gearset::Blue, Direction::Forward),
-        ],
-        cascade_motors: [
-            Motor::new(peripherals.port_19, Gearset::Blue, Direction::Forward),
-            Motor::new(peripherals.port_9, Gearset::Blue, Direction::Reverse),
-        ],
-        chainbar_motors: [
-            Motor::new_exp(peripherals.port_17, Direction::Forward),
-            Motor::new_exp(peripherals.port_8, Direction::Reverse),
-        ],
 
-        claw: AdiDigitalOut::new(expander.adi_a),
+            claw: AdiDigitalOut::new(expander.adi_a),
 
-        cascade_sensor: DistanceSensor::new(peripherals.port_3),
-        claw_sensor: DistanceSensor::new(peripherals.port_15),
-        display: DisplayDriver::new(peripherals.display),
-    }
-    .compete()
-    .await;
+            cascade_sensor: DistanceSensor::new(peripherals.port_3),
+            claw_sensor: DistanceSensor::new(peripherals.port_15),
+            display: DisplayDriver::new(peripherals.display),
+        
+    };
+    self_robot.random_image();
+    self_robot.compete().await;
 }
+
+
