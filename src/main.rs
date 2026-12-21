@@ -68,9 +68,6 @@ impl PID {
     }
 }
 
-
-
-
 impl Robot {
     async fn random_image(&mut self) {
         let seed = system_uptime().as_nanos();
@@ -210,7 +207,7 @@ impl Compete for Robot {
 
         let chainbar_increment: f64 = 3.0;
         
-        let max_chainbar_rotation: f64 = 960;
+        let max_chainbar_rotation: f64 = 960.0;
 
 
         loop {
@@ -221,6 +218,7 @@ impl Compete for Robot {
             //     .draw(&mut self.display)
             //     .unwrap();
             //
+           
             let controller_state = self.controller.state().unwrap_or_default();
 
 
@@ -269,7 +267,6 @@ impl Compete for Robot {
                 for motor in self.chainbar_motors.iter_mut() {
                     _ = motor.set_voltage(out);
                 }
-            }
              } else if controller_state.button_l2.is_pressed() {
                 if chainbar_target_rotation >= 0.0 {
                     chainbar_target_rotation -= chainbar_increment;
@@ -283,7 +280,7 @@ impl Compete for Robot {
                 let out = chainbar_pid.update(cascade_pos, cascade_target_amount).clamp(-12.0, 12.0);
                 for motor in self.chainbar_motors.iter_mut() {
                     _ = motor.set_voltage(out);
-                    }
+                }
             }
 
             if controller_state.button_r1.is_pressed() {
@@ -294,7 +291,6 @@ impl Compete for Robot {
                 for motor in self.cascade_motors.iter_mut() {
                     _ = motor.set_voltage(out);
                 }
-            
             } else if controller_state.button_r2.is_pressed() {
                 if cascade_target_amount >= 0.0 {
                     cascade_target_amount -= cascade_loop_increment;
@@ -309,7 +305,6 @@ impl Compete for Robot {
                     _ = motor.set_voltage(out);
                 }
             }
-
 
             for motor in self.left_motors.iter_mut() {
                 _ = motor.set_voltage((left_forward) * Motor::V5_MAX_VOLTAGE);
